@@ -12,7 +12,7 @@ import { resolveProductColors } from "@/lib/products/colors";
 import { cardPricing } from "@/lib/products/price";
 import { cardImages } from "@/lib/products/colorImages";
 import { stockedColors, stockedSizes, totalStock } from "@/lib/products/variants";
-import { PRODUCT_CARD_SELECT } from "@/lib/products/select";
+import { PRODUCT_CARD_SELECT, SHOP_GRID_LIMIT } from "@/lib/products/select";
 import { getTranslations } from "next-intl/server";
 import { getTrustBadges } from "@/lib/settings/trustBadges";
 
@@ -28,15 +28,52 @@ export async function generateMetadata({ params }) {
 export default async function HomePage({ params }) {
   const { locale } = await params;
 
-  // Fetch products from database
-  const dbProducts = await prisma.product.findMany({
-    where: { isActive: true },
-    orderBy: { createdAt: "desc" },
-    take: 12, // Limit for home page
-    // Only the columns a card renders. Without this the descriptions (Text)
-    // travelled with all 12 rows on every request.
-    select: PRODUCT_CARD_SELECT,
-  });
+  /**
+   * The home grid is THREE tabs, and they do not want the same rows.
+   *
+   * It used to be one query for the 12 newest, filtered three ways in the
+   * browser — so "On Sale" showed only whichever of those 12 happened to be
+   * discounted. A shop with thirty products on sale displayed three, and the
+   * ones it hid were simply the older ones. The tab looked like the whole sale.
+   *
+   * So the discounted rows are asked for by name. The WHERE clause is a
+   * deliberate superset — a sale price merely being present — because what
+   * actually counts as on sale is decided per currency by cardPricing below
+   * (a sale price must be greater than zero AND lower than the regular one),
+   * and that is not expressible here. The precise filter runs on these rows.
+   */
+  const [newestProducts, onSaleCandidates] = await Promise.all([
+    prisma.product.findMany({
+      where: { isActive: true },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+      // Only the columns a card renders. Without this the descriptions (Text)
+      // travelled with every row on every request.
+      select: PRODUCT_CARD_SELECT,
+    }),
+    prisma.product.findMany({
+      where: {
+        isActive: true,
+        OR: [{ salePriceIqd: { not: null } }, { salePrice: { not: null } }],
+      },
+      orderBy: { createdAt: "desc" },
+      // Bounded like the shop grid: the tab paginates, but the page must not
+      // one day serialise an unbounded catalogue into the RSC payload.
+      take: SHOP_GRID_LIMIT,
+      select: PRODUCT_CARD_SELECT,
+    }),
+  ]);
+
+  // Deduped by id — a new product that is also on sale appears in both queries
+  // and must map to ONE card, or the New Arrivals tab shows it twice.
+  const newestIds = new Set(newestProducts.map((p) => p.id));
+
+  const dbProducts = [
+    ...newestProducts,
+    ...onSaleCandidates.filter(
+      (p) => !newestProducts.some((n) => n.id === p.id)
+    ),
+  ];
 
   // Map to frontend format
   const mappedProducts = dbProducts.map((p) => {
@@ -45,6 +82,7 @@ export default async function HomePage({ params }) {
     // cannot be worked out from one pair of numbers.
     const pricing = cardPricing(p);
     const isSale = pricing.isOnSale;
+    const isNewest = newestIds.has(p.id);
 
     return {
       id: p.slug,
@@ -81,13 +119,22 @@ export default async function HomePage({ params }) {
       filterSizes: stockedSizes(p.variants),
       filterBrands: [],
       hotSale: isSale,
-      // Create some logic for "New Arrivals", "Best Seller", "On Sale"
-      // Right now they're all "New Arrivals" because we ordered by desc
-      // But we can add them to specific tabs based on data:
+      /**
+       * Which tabs this product belongs to.
+       *
+       * New Arrivals and Best Seller are the NEWEST rows only. The discounted
+       * rows fetched alongside them are older by definition — tagging those as
+       * "New Arrivals" too would put a shoe from months ago under a heading
+       * that says it just landed.
+       *
+       * Best Seller is still every recent product: nothing counts sales yet, so
+       * there is no honest ordering to give it. It is left exactly as it was
+       * rather than invented here.
+       */
       tabFilterOptions2: [
-        "New Arrivals",
+        isNewest ? "New Arrivals" : "",
         isSale ? "On Sale" : "",
-        "Best Seller",
+        isNewest ? "Best Seller" : "",
       ].filter(Boolean),
     };
   });
