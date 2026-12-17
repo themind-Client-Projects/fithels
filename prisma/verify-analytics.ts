@@ -32,6 +32,14 @@ const prisma = new PrismaClient({ adapter: new PrismaPg(pool) })
 let failures = 0
 
 /**
+ * Orders that did not stand: cancelled, or handed back by the customer. Both
+ * sold nothing and both have put their stock back, so the report counts them
+ * in one bucket ("not completed"); this script derives the same bucket from
+ * Postgres independently.
+ */
+const NOT_STANDING: ('CANCELLED' | 'RETURNED')[] = ['CANCELLED', 'RETURNED']
+
+/**
  * Every money figure is whole dinars now, so the old cent tolerance is no longer
  * papering over float error — but it is kept for the ratio-style checks
  * (completion rate) that are genuinely fractional.
@@ -91,29 +99,35 @@ async function verifyPeriod(key: PeriodKey, now: Date) {
 
   const outstanding = await prisma.order.aggregate({
     _sum: { totalIqd: true },
-    where: { ...inWindow, status: { not: 'CANCELLED' }, paymentStatus: { not: 'PAID' } },
+    where: { ...inWindow, status: { notIn: NOT_STANDING }, paymentStatus: { not: 'PAID' } },
   })
   check('outstanding', sales.outstanding, outstanding._sum.totalIqd ?? 0)
 
   const refund = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: 'CANCELLED', paymentStatus: 'PAID' },
+    _sum: { totalIqd: true }, where: { ...inWindow, status: { in: NOT_STANDING }, paymentStatus: 'PAID' },
   })
   check('refund due', sales.refundDue, refund._sum.totalIqd ?? 0)
 
   const discounts = await prisma.order.aggregate({
-    _sum: { discountIqd: true }, where: { ...inWindow, status: { not: 'CANCELLED' } },
+    _sum: { discountIqd: true }, where: { ...inWindow, status: { notIn: NOT_STANDING } },
   })
   check('discounts (live orders only)', sales.discounts, discounts._sum.discountIqd ?? 0)
 
   const cancelled = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: 'CANCELLED' },
+    _sum: { totalIqd: true }, where: { ...inWindow, status: { in: NOT_STANDING } },
   })
   check('cancelled amount', sales.cancelledAmount, cancelled._sum.totalIqd ?? 0)
   check(
     'cancelled orders',
     sales.cancelledOrders,
-    await prisma.order.count({ where: { ...inWindow, status: 'CANCELLED' } })
+    await prisma.order.count({ where: { ...inWindow, status: { in: NOT_STANDING } } })
   )
+
+  const returned = await prisma.order.aggregate({
+    _sum: { totalIqd: true }, _count: true, where: { ...inWindow, status: 'RETURNED' },
+  })
+  check('returned amount', sales.returnedAmount, returned._sum.totalIqd ?? 0)
+  check('returned orders', sales.returnedOrders, returned._count)
 
   check(
     'orders placed',
@@ -158,10 +172,10 @@ async function verifyPeriod(key: PeriodKey, now: Date) {
   /* Total sales: what was collected plus what is still owed, straight from
      Postgres rather than from the two figures above added together. */
   const standing = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: { not: 'CANCELLED' } },
+    _sum: { totalIqd: true }, where: { ...inWindow, status: { notIn: NOT_STANDING } },
   })
   const standingPaid = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: 'CANCELLED', paymentStatus: 'PAID' },
+    _sum: { totalIqd: true }, where: { ...inWindow, status: { in: NOT_STANDING }, paymentStatus: 'PAID' },
   })
   // Orders that stand, plus any cancelled ones whose money was still taken.
   check(
@@ -172,8 +186,8 @@ async function verifyPeriod(key: PeriodKey, now: Date) {
   check(
     'total sales orders',
     sales.netSalesOrders,
-    (await prisma.order.count({ where: { ...inWindow, status: { not: 'CANCELLED' } } })) +
-      (await prisma.order.count({ where: { ...inWindow, status: 'CANCELLED', paymentStatus: 'PAID' } }))
+    (await prisma.order.count({ where: { ...inWindow, status: { notIn: NOT_STANDING } } })) +
+      (await prisma.order.count({ where: { ...inWindow, status: { in: NOT_STANDING }, paymentStatus: 'PAID' } }))
   )
   check('IDENTITY placed = total sales + lost', sales.placedAmount,
     sales.netSales + (sales.cancelledAmount - sales.refundDue))
@@ -185,7 +199,7 @@ async function verifyPeriod(key: PeriodKey, now: Date) {
   check('IDENTITY placed = collected + outstanding + lost', sales.placedAmount, balance)
 
   /* Inventory. */
-  const liveOrders = allOrders.filter((o) => o.status !== 'CANCELLED' && o.status !== 'DELIVERED')
+  const liveOrders = allOrders.filter((o) => o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'RETURNED')
   const inventory = summariseInventory(products, liveOrders as AnalyticsOrder[])
 
   const sellable = await prisma.productVariant.aggregate({ _sum: { stock: true } })

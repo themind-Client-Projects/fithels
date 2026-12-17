@@ -7,7 +7,8 @@ export type OrderStatus =
   | "PROCESSING"
   | "IN_DELIVERY"
   | "DELIVERED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "RETURNED";
 
 export interface OrderItem {
   id: string;

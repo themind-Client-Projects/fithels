@@ -23,6 +23,7 @@ const PAYMENT_STATE = {
   PAID:       { key: "paid",              color: "#28a745" },
   FAILED:     { key: "paymentFailed",     color: "#dc2626" },
   EXPIRED:    { key: "paymentExpired",    color: "#dc2626" },
+  REFUNDED:   { key: "refunded",          color: "#475569" },
 };
 
 export default function OrderTracking({ orderId }) {
@@ -75,6 +76,7 @@ export default function OrderTracking({ orderId }) {
       IN_DELIVERY: tStatus("inDelivery"),
       DELIVERED: tStatus("delivered"),
       CANCELLED: tStatus("cancelled"),
+      RETURNED: tStatus("returned"),
     };
     return map[status] || status;
   };
@@ -121,7 +123,10 @@ export default function OrderTracking({ orderId }) {
     );
   }
 
-  const isCancelled = order.status === "CANCELLED";
+  // A returned order left the delivery pipeline the same way a cancelled one
+  // did, so it gets the same treatment: no stepper, a notice instead.
+  const isReturned = order.status === "RETURNED";
+  const isCancelled = order.status === "CANCELLED" || isReturned;
   const currentStepIndex = STATUS_STEPS.indexOf(order.status);
 
   return (
@@ -267,9 +272,9 @@ export default function OrderTracking({ orderId }) {
                   textAlign: "center",
                 }}
               >
-                <div style={{ fontSize: "40px", marginBottom: "8px" }}>❌</div>
+                <div style={{ fontSize: "40px", marginBottom: "8px" }}>{isReturned ? "↩️" : "❌"}</div>
                 <p style={{ color: "#991b1b", fontWeight: 600, margin: 0 }}>
-                  {t("orderCancelled")}
+                  {isReturned ? t("orderReturned") : t("orderCancelled")}
                 </p>
               </div>
             )}

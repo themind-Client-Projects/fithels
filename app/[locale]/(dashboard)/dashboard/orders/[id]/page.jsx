@@ -11,6 +11,7 @@ import { allowedNextStatuses } from "@/lib/orders/status";
 import DashboardShell from "@/components/dashboard/DashboardShell";
 import PaymentBadge from "@/components/dashboard/PaymentBadge";
 import OrderStatusBadge from "@/components/dashboard/OrderStatusBadge";
+import ReturnOrderButton from "@/components/dashboard/ReturnOrderDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +28,7 @@ const ORDER_STATUSES = [
   "IN_DELIVERY",
   "DELIVERED",
   "CANCELLED",
+  "RETURNED",
 ];
 
 export default function OrderDetailPage() {
@@ -51,6 +53,7 @@ export default function OrderDetailPage() {
     IN_DELIVERY: t("inDelivery"),
     DELIVERED: t("delivered"),
     CANCELLED: t("cancelled"),
+    RETURNED: t("returned"),
   };
 
   const getStatusStyles = (status) => {
@@ -61,6 +64,7 @@ export default function OrderDetailPage() {
       case "IN_DELIVERY": return { bg: "#fff7ed", color: "#ea580c", border: "#fed7aa" };
       case "DELIVERED": return { bg: "#ecfdf5", color: "#059669", border: "#a7f3d0" };
       case "CANCELLED": return { bg: "#fef2f2", color: "#dc2626", border: "#fecaca" };
+      case "RETURNED": return { bg: "#f1f5f9", color: "#475569", border: "#cbd5e1" };
       default: return { bg: "#fff", color: "#1a1a2e", border: "#ced4da" };
     }
   };
@@ -181,6 +185,9 @@ export default function OrderDetailPage() {
       description={t("placedOn", { date: formatDateTime(order.createdAt) })}
       action={
         <div style={{ display: "flex", gap: "0.5rem" }}>
+          {/* The return itself happened on the server; re-read the order so
+              the page shows the full record, product details included. */}
+          <ReturnOrderButton order={order} onReturned={() => fetchOrder()} />
           <button 
             onClick={() => router.push(`/${locale}/dashboard/orders/${orderId}/edit`)}
             style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.5rem 1.25rem", backgroundColor: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "9999px", fontSize: "0.875rem", fontWeight: 700, color: "#2563eb", boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)", cursor: "pointer", transition: "all 0.2s ease" }}
@@ -286,6 +293,18 @@ export default function OrderDetailPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "1rem" }}>
                   <span style={{ fontSize: "0.875rem", color: "#10b981", fontWeight: 600 }}>{t("deliveredAt")}</span>
                   <span style={{ fontSize: "0.875rem", color: "#10b981", fontWeight: 700 }}>{formatDateTime(order.deliveredAt)}</span>
+                </div>
+              )}
+              {order.returnedAt && (
+                <div style={{ marginTop: "1rem", padding: "0.75rem 1rem", backgroundColor: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: "0.875rem", color: "#475569", fontWeight: 600 }}>{t("returnedAt")}</span>
+                    <span style={{ fontSize: "0.875rem", color: "#475569", fontWeight: 700 }}>{formatDateTime(order.returnedAt)}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem" }}>
+                    <span style={{ fontSize: "0.875rem", color: "#475569", fontWeight: 600, flexShrink: 0 }}>{t("returnReason")}</span>
+                    <span dir="auto" style={{ fontSize: "0.875rem", color: "#1a1a2e", fontWeight: 600, wordBreak: "break-word" }}>{order.returnReason || "—"}</span>
+                  </div>
                 </div>
               )}
             </div>

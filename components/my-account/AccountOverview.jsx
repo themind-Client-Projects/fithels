@@ -20,6 +20,7 @@ const DELIVERY_STEPS = ["PENDING", "CONFIRMED", "PROCESSING", "IN_DELIVERY", "DE
  */
 function deliveryState(status, t) {
   if (status === "CANCELLED") return { label: t("orderCancelled"), tone: "#dc2626", bg: "#fef2f2", icon: "✕" };
+  if (status === "RETURNED") return { label: t("orderReturned"), tone: "#475569", bg: "#f1f5f9", icon: "↩" };
   if (status === "DELIVERED") return { label: t("received"), tone: "#059669", bg: "#ecfdf5", icon: "✓" };
   if (status === "IN_DELIVERY") return { label: t("onTheWay"), tone: "#ea580c", bg: "#fff7ed", icon: "🚚" };
   return { label: t("awaitingShipping"), tone: "#6b7280", bg: "#f8fafc", icon: "⏳" };
@@ -28,10 +29,11 @@ function deliveryState(status, t) {
 function paymentState(order, t) {
   const online = order.paymentMethod === "WAYLE";
   const paid = order.paymentStatus === "PAID";
+  const refunded = order.paymentStatus === "REFUNDED";
   return {
     method: online ? `💳 ${t("onlinePayment")}` : `💵 ${t("cashOnDelivery")}`,
-    label: paid ? t("paid") : t("awaitingPayment"),
-    tone: paid ? "#059669" : "#b45309",
+    label: paid ? t("paid") : refunded ? t("refunded") : t("awaitingPayment"),
+    tone: paid ? "#059669" : refunded ? "#475569" : "#b45309",
   };
 }
 
@@ -145,7 +147,7 @@ export default function AccountOverview() {
   }
 
   const active = orders.filter(
-    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
+    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED" && o.status !== "RETURNED"
   ).length;
   // Only count orders that were actually collected — pending and cancelled
   // orders are not money the customer has spent.
@@ -255,14 +257,15 @@ export default function AccountOverview() {
                           <span className="text-secondary" style={{ fontSize: "12px" }}>
                             {tStatus(
                               { PENDING: "pending", CONFIRMED: "confirmed", PROCESSING: "processing",
-                                IN_DELIVERY: "inDelivery", DELIVERED: "delivered", CANCELLED: "cancelled" }[order.status]
+                                IN_DELIVERY: "inDelivery", DELIVERED: "delivered", CANCELLED: "cancelled",
+                                RETURNED: "returned" }[order.status]
                               || "pending"
                             )}
                           </span>
                         </div>
 
                         {/* Progress, hidden for cancelled orders where it is meaningless */}
-                        {order.status !== "CANCELLED" && (
+                        {order.status !== "CANCELLED" && order.status !== "RETURNED" && (
                           <div style={{ display: "flex", gap: "4px", marginTop: "12px" }} aria-hidden="true">
                             {DELIVERY_STEPS.map((step, i) => (
                               <span key={step} style={{

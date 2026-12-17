@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
     // so a filtered request silently returned everything.
     const statusParam = searchParams.get('status')
     const VALID: OrderStatus[] = [
-      'PENDING', 'CONFIRMED', 'PROCESSING', 'IN_DELIVERY', 'DELIVERED', 'CANCELLED',
+      'PENDING', 'CONFIRMED', 'PROCESSING', 'IN_DELIVERY', 'DELIVERED', 'CANCELLED', 'RETURNED',
     ]
     const statusFilter =
       statusParam && VALID.includes(statusParam as OrderStatus)

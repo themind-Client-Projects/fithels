@@ -284,6 +284,12 @@ model Order {
   estimatedDelivery DateTime?
   deliveredAt       DateTime?
 
+  // Return (الاسترجاع). Set together, once, by POST /api/orders/[id]/return —
+  // the only way into RETURNED. Both nullable so adding them changes no
+  // existing row.
+  returnedAt   DateTime?
+  returnReason String?
+
   // Customer feedback (after delivery)
   rating   Int?
   feedback String?
@@ -385,6 +391,7 @@ enum PaymentStatus {
   PAID
   FAILED
   EXPIRED
+  REFUNDED // Was PAID; the money went back to the customer on a return
 }
 
 enum OrderStatus {
@@ -394,6 +401,10 @@ enum OrderStatus {
   IN_DELIVERY
   DELIVERED
   CANCELLED
+  /// The customer handed the goods back — at the door or after delivery. The
+  /// units are back on the shelf and any payment was refunded. Terminal, and
+  /// reachable only through the return endpoint, never the status dropdown.
+  RETURNED
 }
 
 model Permission {

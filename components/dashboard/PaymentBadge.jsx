@@ -9,6 +9,7 @@ const PAYMENT_STATUS_STYLES = {
   PAID: { bg: "#ecfdf5", color: "#059669", border: "#a7f3d0", key: "payPaid" },
   FAILED: { bg: "#fef2f2", color: "#dc2626", border: "#fecaca", key: "payFailed" },
   EXPIRED: { bg: "#fef2f2", color: "#b45309", border: "#fed7aa", key: "payExpired" },
+  REFUNDED: { bg: "#f1f5f9", color: "#475569", border: "#cbd5e1", key: "payRefunded" },
 };
 
 /**

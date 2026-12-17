@@ -238,7 +238,7 @@ async function main() {
   for (const it of items) {
     const slug = it.product?.slug ?? '(deleted product)'
     if (!it.size || !it.color) {
-      if (it.order.status !== 'CANCELLED') {
+      if (it.order.status !== 'CANCELLED' && it.order.status !== 'RETURNED') {
         unreturnable += it.quantity
         // Pre-migration: nothing to repair, so it does not fail the gate. The
         // line below, by contrast, IS the shop's doing — a size or colour was
@@ -249,7 +249,7 @@ async function main() {
       continue
     }
     if (!pairs.has(`${slug}${SEP}${it.size}${SEP}${it.color}`)) {
-      if (it.order.status !== 'CANCELLED') {
+      if (it.order.status !== 'CANCELLED' && it.order.status !== 'RETURNED') {
         unreturnable += it.quantity
         note(slug, `order ${it.order.id}: line (${it.size} / ${it.color}) no longer exists — ${it.quantity} unit(s) could not be returned if cancelled`)
       }
@@ -298,7 +298,7 @@ async function main() {
   const staleCutoff = new Date(Date.now() - STALE_DAYS * 24 * 60 * 60 * 1000)
   const holding = await prisma.order.findMany({
     where: {
-      status: { notIn: ['CANCELLED', 'DELIVERED'] },
+      status: { notIn: ['CANCELLED', 'DELIVERED', 'RETURNED'] },
       createdAt: { lt: staleCutoff },
     },
     select: {

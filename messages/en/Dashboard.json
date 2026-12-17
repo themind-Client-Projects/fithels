@@ -316,5 +316,19 @@
   "inactiveLabel": "Inactive",
   "optional": "Optional",
   "priceIndependentHint": "The dollar price and the dinar price are set independently — neither is converted from the other. What you type in dinars is exactly what the customer sees and pays through Wayle.",
-  "freeSize": "Free size"
+  "freeSize": "Free size",
+  "returned": "Returned",
+  "returnedOrders": "Returned orders",
+  "payRefunded": "Refunded",
+  "returnOrder": "Return order",
+  "returnOrderDesc": "Every item in this order goes back into stock (same size and colour), the order leaves sales and revenue, and any coupon is released. This cannot be undone.",
+  "returnPaidWarning": "This order was paid. It will be recorded as refunded and removed from revenue — make sure the customer gets their money back.",
+  "returnReason": "Reason for return",
+  "returnReasonPlaceholder": "e.g. customer refused delivery, wrong size…",
+  "confirmReturn": "Confirm return",
+  "returning": "Returning…",
+  "returnedAt": "Returned on",
+  "returnNotAllowed": "This order is already cancelled or returned.",
+  "returnPaymentInProgress": "An online payment for this order is still processing. Wait for it to finish, then try again.",
+  "returnFailed": "Could not return the order. Please try again."
 }

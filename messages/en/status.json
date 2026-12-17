@@ -4,5 +4,6 @@
   "processing": "Processing",
   "inDelivery": "In Delivery",
   "delivered": "Delivered",
-  "cancelled": "Cancelled"
+  "cancelled": "Cancelled",
+  "returned": "Returned"
 }

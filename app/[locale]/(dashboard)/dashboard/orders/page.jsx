@@ -11,6 +11,7 @@ import TableSkeleton from "@/components/dashboard/TableSkeleton";
 import OrderStatusBadge from "@/components/dashboard/OrderStatusBadge";
 import PaymentBadge from "@/components/dashboard/PaymentBadge";
 import ConfirmDialog from "@/components/dashboard/ConfirmDialog";
+import ReturnOrderButton from "@/components/dashboard/ReturnOrderDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +33,7 @@ const StatusSelectCell = ({ order }) => {
     { value: "IN_DELIVERY", label: t("inDelivery") },
     { value: "DELIVERED", label: t("delivered") },
     { value: "CANCELLED", label: t("cancelled") },
+    { value: "RETURNED", label: t("returned") },
   ];
 
   const getStatusStyles = (status) => {
@@ -42,6 +44,7 @@ const StatusSelectCell = ({ order }) => {
       case "IN_DELIVERY": return { bg: "#fff7ed", color: "#ea580c", border: "#fed7aa" };
       case "DELIVERED": return { bg: "#ecfdf5", color: "#059669", border: "#a7f3d0" };
       case "CANCELLED": return { bg: "#fef2f2", color: "#dc2626", border: "#fecaca" };
+      case "RETURNED": return { bg: "#f1f5f9", color: "#475569", border: "#cbd5e1" };
       default: return { bg: "#fff", color: "#1a1a2e", border: "#ced4da" };
     }
   };
@@ -165,6 +168,7 @@ export default function OrdersPage() {
     { value: "IN_DELIVERY", label: t("inDelivery") },
     { value: "DELIVERED", label: t("delivered") },
     { value: "CANCELLED", label: t("cancelled") },
+    { value: "RETURNED", label: t("returned") },
   ];
 
   // Shared formatter — these four files each had their own copy that
@@ -241,6 +245,11 @@ export default function OrdersPage() {
       accessorKey: "actions",
       cell: ({ row }) => (
         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          <ReturnOrderButton
+            order={row}
+            size="sm"
+            onReturned={() => queryClient.invalidateQueries({ queryKey: ["orders"] })}
+          />
           <Button
             variant="destructive"
             size="sm"

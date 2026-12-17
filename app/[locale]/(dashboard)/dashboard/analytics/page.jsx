@@ -451,7 +451,7 @@ export default function AnalyticsPage() {
                 hint={`${sales.outstandingOrders} ${t("ordersWord")}`} tone="warn" />
               <Figure icon={TicketPercent} label={t("discountsGiven")} value={money(sales.discounts)} />
               <Figure icon={XCircle} label={t("notCompleted")} value={money(sales.cancelledAmount)}
-                hint={`${sales.cancelledOrders} ${t("ordersWord")}`} tone="bad" />
+                hint={`${sales.cancelledOrders} ${t("ordersWord")}${sales.returnedOrders ? ` · ${t("returned")}: ${sales.returnedOrders}` : ""}`} tone="bad" />
 
               <Figure icon={ShoppingCart} label={t("ordersPlaced")} value={sales.placedOrders} />
               <Figure icon={Package} label={t("unitsSold")} value={sales.unitsSold} />

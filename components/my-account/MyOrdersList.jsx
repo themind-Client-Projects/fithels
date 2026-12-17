@@ -74,6 +74,7 @@ export default function MyOrdersList() {
       IN_DELIVERY: tStatus("inDelivery"),
       DELIVERED: tStatus("delivered"),
       CANCELLED: tStatus("cancelled"),
+      RETURNED: tStatus("returned"),
     };
     return map[status] || status;
   };

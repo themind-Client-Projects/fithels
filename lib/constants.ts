@@ -22,6 +22,7 @@ export const ORDER_STATUSES: Record<
   IN_DELIVERY: { label: "In Delivery", color: "bg-indigo-100 text-indigo-800" },
   DELIVERED: { label: "Delivered", color: "bg-green-100 text-green-800" },
   CANCELLED: { label: "Cancelled", color: "bg-red-100 text-red-800" },
+  RETURNED: { label: "Returned", color: "bg-slate-100 text-slate-800" },
 };
 
 /** Navigation links for the storefront */

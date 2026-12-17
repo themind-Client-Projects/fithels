@@ -32,6 +32,7 @@ export async function GET() {
     const [
       totalOrders,
       cancelledOrders,
+      returnedOrders,
       collected,
       outstanding,
       refundDue,
@@ -43,6 +44,8 @@ export async function GET() {
       prisma.order.count(),
 
       prisma.order.count({ where: { status: 'CANCELLED' } }),
+
+      prisma.order.count({ where: { status: 'RETURNED' } }),
 
       // Banked. Includes orders later cancelled: the money did arrive, and
       // hiding it would make the ledger disagree with the bank.
@@ -56,7 +59,9 @@ export async function GET() {
       prisma.order.aggregate({
         _sum: { totalIqd: true },
         _count: true,
-        where: { status: { not: 'CANCELLED' }, paymentStatus: { not: 'PAID' } },
+        // RETURNED is excluded like CANCELLED: a cash order handed back at the
+        // door is not money still out with the driver.
+        where: { status: { notIn: ['CANCELLED', 'RETURNED'] }, paymentStatus: { not: 'PAID' } },
       }),
 
       // Paid for, then cancelled. Every one of these is a refund somebody has
@@ -71,7 +76,7 @@ export async function GET() {
       // What coupons have cost, over orders that actually stand.
       prisma.order.aggregate({
         _sum: { discountIqd: true },
-        where: { status: { not: 'CANCELLED' } },
+        where: { status: { notIn: ['CANCELLED', 'RETURNED'] } },
       }),
 
       prisma.product.count({ where: { isActive: true } }),
@@ -90,6 +95,7 @@ export async function GET() {
     return noStoreJson({
       totalOrders,
       cancelledOrders,
+      returnedOrders,
 
       // The headline figure. Same key as before so nothing breaks, but it now
       // means collected rather than merely invoiced.

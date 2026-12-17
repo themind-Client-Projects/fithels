@@ -4,5 +4,6 @@
   "processing": "قيد المعالجة",
   "inDelivery": "قيد التوصيل",
   "delivered": "تم التوصيل",
-  "cancelled": "ملغي"
+  "cancelled": "ملغي",
+  "returned": "مُرجَع"
 }

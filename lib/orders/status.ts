@@ -24,10 +24,32 @@ export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   IN_DELIVERY: ['DELIVERED', 'CANCELLED'],
   DELIVERED: [],
   CANCELLED: [],
+  // Entered only through POST /api/orders/[id]/return, never by PATCH — so it
+  // appears in no list above. Terminal for the same reason as CANCELLED: the
+  // return put the units back, and leaving RETURNED would sell them twice.
+  RETURNED: [],
 }
 
 /** Statuses that can never be left once entered. */
-export const TERMINAL_ORDER_STATUSES: OrderStatus[] = ['DELIVERED', 'CANCELLED']
+export const TERMINAL_ORDER_STATUSES: OrderStatus[] = ['DELIVERED', 'CANCELLED', 'RETURNED']
+
+/**
+ * Statuses whose stock is back on the shelf. An order holds its units if and
+ * only if its status is NOT one of these.
+ */
+export const STOCK_RELEASED_STATUSES: OrderStatus[] = ['CANCELLED', 'RETURNED']
+
+/**
+ * Whether the return button may act on an order in this status.
+ *
+ * Any order that still holds its units can be returned — DELIVERED included,
+ * which is the whole point: the customer may hand the goods back to the driver
+ * at the door, or bring them back after delivery. A cancelled or already
+ * returned order has nothing left to return.
+ */
+export function canReturnOrder(status: OrderStatus): boolean {
+  return !STOCK_RELEASED_STATUSES.includes(status)
+}
 
 export function isTerminalOrderStatus(status: OrderStatus): boolean {
   return TERMINAL_ORDER_STATUSES.includes(status)

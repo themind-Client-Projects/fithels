@@ -62,5 +62,7 @@
   "paymentPending": "Waiting for payment",
   "paymentProcessing": "Confirming payment",
   "paymentFailed": "Payment failed",
-  "paymentExpired": "Payment window expired"
+  "paymentExpired": "Payment window expired",
+  "orderReturned": "Returned",
+  "refunded": "Refunded"
 }

@@ -123,6 +123,10 @@ export async function PATCH(
       'IN_DELIVERY',
       'DELIVERED',
       'CANCELLED',
+      // Accepted only as a no-op re-save of an already returned order (the edit
+      // form re-sends the status). canTransition refuses every move INTO it —
+      // that goes through POST /api/orders/[id]/return.
+      'RETURNED',
     ]
 
     if (status && !validStatuses.includes(status)) {

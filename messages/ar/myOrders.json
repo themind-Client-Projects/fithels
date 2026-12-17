@@ -62,5 +62,7 @@
   "paymentPending": "بانتظار إتمام الدفع",
   "paymentProcessing": "جارٍ تأكيد الدفع",
   "paymentFailed": "فشلت عملية الدفع",
-  "paymentExpired": "انتهت مهلة الدفع"
+  "paymentExpired": "انتهت مهلة الدفع",
+  "orderReturned": "تم إرجاع الطلب",
+  "refunded": "تم استرجاع المبلغ"
 }

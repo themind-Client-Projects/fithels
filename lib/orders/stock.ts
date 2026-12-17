@@ -4,8 +4,8 @@ import { releaseCouponRedemption } from '@/lib/coupons/redeem'
 /**
  * The single place an order's reserved stock is returned to the shelf.
  *
- * INVARIANT: stock is held by an order if and only if that order is not
- * CANCELLED. Every release therefore happens as part of the transition INTO
+ * INVARIANT: stock is held by an order if and only if that order is neither
+ * CANCELLED nor RETURNED (see returnOrderAndRestock below). Every release therefore happens as part of the transition INTO
  * CANCELLED, and the conditional update below is what makes it exactly-once —
  * whoever moves the order out of a non-cancelled state does the release, and
  * everyone else matches 0 rows and does nothing.
@@ -29,7 +29,11 @@ export async function cancelOrderAndReleaseStock(
   // DELETE called straight through here and bypassed it, crediting inventory
   // that physically left the building.
   const claimed = await tx.order.updateMany({
-    where: { id: orderId, status: { notIn: ['CANCELLED', 'DELIVERED'] } },
+    //
+    // RETURNED too: a returned order has already put its units back, so
+    // cancelling it afterwards (the payment-expiry sweep, a delete) would
+    // credit the same units a second time.
+    where: { id: orderId, status: { notIn: ['CANCELLED', 'DELIVERED', 'RETURNED'] } },
     data: { status: 'CANCELLED' },
   })
 
@@ -38,6 +42,76 @@ export async function cancelOrderAndReleaseStock(
   await releaseOrderStock(tx, orderId)
   await releaseCouponRedemption(tx, orderId)
   return true
+}
+
+/** Why a return was refused; the route turns each into a 409 the UI can explain. */
+export type ReturnRefusal =
+  | 'ORDER_NOT_RETURNABLE'
+  | 'ORDER_HAS_PAYMENT_IN_PROGRESS'
+
+/**
+ * Marks an order RETURNED and undoes everything the sale did, exactly once.
+ *
+ * A return is the customer handing the goods back — to the driver at the door,
+ * or after delivery. The order never became a sale, so:
+ *
+ * - every unit goes back to the exact (size, colour) it was taken from;
+ * - a PAID order becomes REFUNDED, which takes it out of collected revenue,
+ *   units sold, best-sellers and customer spend — all of which count PAID only;
+ * - the coupon it used goes back to the shopper, as on a cancellation.
+ *
+ * DELIVERED is allowed, unlike cancellation: delivered goods have left the
+ * building, but a return is precisely the case where they come back.
+ *
+ * Exactly-once is the same conditional update cancellation uses: the status
+ * guard and the write are one statement, so two staff pressing the button at
+ * once — or a return racing a cancel — leave one winner and one 0-row match.
+ *
+ * An online payment still in flight is refused rather than raced. If a return
+ * landed while Wayle was settling, the webhook would then mark the order PAID
+ * after the shop had already refunded it.
+ *
+ * Must run inside a transaction.
+ */
+export async function returnOrderAndRestock(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  reason: string | null
+): Promise<{ ok: true; refunded: boolean } | { ok: false; reason: ReturnRefusal }> {
+  const current = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { status: true, paymentStatus: true },
+  })
+  if (!current) return { ok: false, reason: 'ORDER_NOT_RETURNABLE' }
+
+  if (current.paymentStatus === 'PENDING' || current.paymentStatus === 'PROCESSING') {
+    return { ok: false, reason: 'ORDER_HAS_PAYMENT_IN_PROGRESS' }
+  }
+
+  const wasPaid = current.paymentStatus === 'PAID'
+
+  const claimed = await tx.order.updateMany({
+    where: {
+      id: orderId,
+      status: { notIn: ['CANCELLED', 'RETURNED'] },
+      // Re-checked here, not trusted from the read above: the read and this
+      // write are separate statements, and the payment state is what decides
+      // whether the order ends up REFUNDED.
+      paymentStatus: current.paymentStatus,
+    },
+    data: {
+      status: 'RETURNED',
+      returnedAt: new Date(),
+      returnReason: reason,
+      ...(wasPaid ? { paymentStatus: 'REFUNDED' } : {}),
+    },
+  })
+
+  if (claimed.count === 0) return { ok: false, reason: 'ORDER_NOT_RETURNABLE' }
+
+  await releaseOrderStock(tx, orderId)
+  await releaseCouponRedemption(tx, orderId)
+  return { ok: true, refunded: wasPaid }
 }
 
 /**

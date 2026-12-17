@@ -112,7 +112,14 @@ export interface AnalyticsProduct {
 }
 
 const isPaid = (o: AnalyticsOrder) => o.paymentStatus === 'PAID'
-const isCancelled = (o: AnalyticsOrder) => o.status === 'CANCELLED'
+/**
+ * Did not stand: cancelled, or handed back by the customer (RETURNED). Both sold
+ * nothing and both have put their units back, so every figure treats them
+ * alike — "not completed" on the page covers the two. A returned order that had
+ * been paid is REFUNDED, not PAID, so it leaves collected revenue on its own.
+ */
+const isCancelled = (o: AnalyticsOrder) => o.status === 'CANCELLED' || o.status === 'RETURNED'
+const isReturned = (o: AnalyticsOrder) => o.status === 'RETURNED'
 const unitsOf = (o: AnalyticsOrder) =>
   o.items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0)
 const money = (v: unknown) => Number(v) || 0
@@ -162,6 +169,8 @@ export function summariseSales(orders: readonly AnalyticsOrder[]) {
   let outstanding = 0, outstandingOrders = 0
   let refundDue = 0, refundDueOrders = 0
   let cancelledAmount = 0, cancelledOrders = 0
+  // The returned share of the cancelled figures above, reported on its own.
+  let returnedAmount = 0, returnedOrders = 0
   let discounts = 0
   let placedAmount = 0
   let unitsSold = 0
@@ -193,6 +202,10 @@ export function summariseSales(orders: readonly AnalyticsOrder[]) {
       cancelledOrders += 1
       method.cancelled += 1
       method.cancelledAmount += total
+      if (isReturned(o)) {
+        returnedAmount += total
+        returnedOrders += 1
+      }
       if (isPaid(o)) {
         refundDue += total
         refundDueOrders += 1
@@ -238,6 +251,7 @@ export function summariseSales(orders: readonly AnalyticsOrder[]) {
     outstanding, outstandingOrders,
     refundDue, refundDueOrders,
     cancelledAmount, cancelledOrders,
+    returnedAmount, returnedOrders,
     discounts,
     unitsSold,
     buyers: buyers.size,

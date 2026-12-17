@@ -168,6 +168,7 @@ export default function DashboardOverviewPage() {
           icon={XCircle}
           label={t("cancelledOrders")}
           value={(stats?.cancelledOrders ?? 0).toLocaleString("en-US")}
+          trend={`${t("returnedOrders")}: ${(stats?.returnedOrders ?? 0).toLocaleString("en-US")}`}
         />
         <StatsCard
           icon={AlertTriangle}

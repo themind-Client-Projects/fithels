@@ -11,6 +11,7 @@ const STATUS_VARIANTS = {
   IN_DELIVERY: "default",
   DELIVERED: "success",
   CANCELLED: "destructive",
+  RETURNED: "secondary",
 };
 
 const STATUS_CLASSES = {
@@ -20,6 +21,7 @@ const STATUS_CLASSES = {
   IN_DELIVERY: "bg-orange-500/10 text-orange-600 hover:bg-orange-500/20",
   DELIVERED: "bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20",
   CANCELLED: "bg-red-500/10 text-red-600 hover:bg-red-500/20",
+  RETURNED: "bg-slate-500/10 text-slate-700 hover:bg-slate-500/20",
 };
 
 export default function OrderStatusBadge({ status }) {
@@ -32,6 +34,7 @@ export default function OrderStatusBadge({ status }) {
     IN_DELIVERY: t("inDelivery"),
     DELIVERED: t("delivered"),
     CANCELLED: t("cancelled"),
+    RETURNED: t("returned"),
   };
 
   const label = statusLabels[status] || status;

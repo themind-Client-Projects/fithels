@@ -18,6 +18,7 @@ const ORDER_STATUSES = [
   "IN_DELIVERY",
   "DELIVERED",
   "CANCELLED",
+  "RETURNED",
 ];
 
 export default function EditOrderPage() {
@@ -47,6 +48,7 @@ export default function EditOrderPage() {
     IN_DELIVERY: t("inDelivery"),
     DELIVERED: t("delivered"),
     CANCELLED: t("cancelled"),
+    RETURNED: t("returned"),
   };
 
   useEffect(() => {

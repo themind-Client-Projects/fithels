@@ -271,7 +271,9 @@ export async function POST(request: NextRequest) {
       where: { id: intent.orderId },
       select: { status: true },
     })
-    const wasCancelled = orderRow?.status === 'CANCELLED'
+    // RETURNED as well: the return endpoint refuses while a payment is in
+    // flight, but if one ever lands afterwards it must not reopen the order.
+    const wasCancelled = orderRow?.status === 'CANCELLED' || orderRow?.status === 'RETURNED'
 
     await tx.order.update({
       where: { id: intent.orderId },

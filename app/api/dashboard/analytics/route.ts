@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
     // reserved stock. Taken from the lifetime set, not the window: a reservation
     // made before the window began is still holding those units today.
     const liveOrders = allOrders.filter(
-      (o) => o.status !== 'CANCELLED' && o.status !== 'DELIVERED'
+      (o) => o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'RETURNED'
     )
 
     const sales = summariseSales(periodOrders as AnalyticsOrder[])

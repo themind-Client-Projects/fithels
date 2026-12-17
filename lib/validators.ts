@@ -33,5 +33,5 @@ export const categorySchema = z.object({
 })
 
 export const orderStatusSchema = z.object({
-  status: z.enum(['PENDING','CONFIRMED','PROCESSING','IN_DELIVERY','DELIVERED','CANCELLED']),
+  status: z.enum(['PENDING','CONFIRMED','PROCESSING','IN_DELIVERY','DELIVERED','CANCELLED','RETURNED']),
 })
