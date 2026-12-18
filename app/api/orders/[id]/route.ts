@@ -73,6 +73,13 @@ export async function GET(
         paymentIntent: {
           select: { status: true, failureReason: true, amountIqd: true },
         },
+        // Every press of the return button, newest first: what came back, why,
+        // and how much money it returned.
+        returns: {
+          // createdById left out: this response also reaches the customer.
+          select: { id: true, items: true, reason: true, refunded: true, refundedIqd: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     })
 
@@ -272,6 +279,11 @@ export async function PATCH(
         // the moment staff changed the status — hiding exactly the case the
         // badge exists to surface.
         paymentIntent: { select: { status: true, failureReason: true } },
+        returns: {
+          // createdById left out: this response also reaches the customer.
+          select: { id: true, items: true, reason: true, refunded: true, refundedIqd: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     })
 

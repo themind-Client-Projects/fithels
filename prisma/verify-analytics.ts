@@ -32,14 +32,6 @@ const prisma = new PrismaClient({ adapter: new PrismaPg(pool) })
 let failures = 0
 
 /**
- * Orders that did not stand: cancelled, or handed back by the customer. Both
- * sold nothing and both have put their stock back, so the report counts them
- * in one bucket ("not completed"); this script derives the same bucket from
- * Postgres independently.
- */
-const NOT_STANDING: ('CANCELLED' | 'RETURNED')[] = ['CANCELLED', 'RETURNED']
-
-/**
  * Every money figure is whole dinars now, so the old cent tolerance is no longer
  * papering over float error — but it is kept for the ratio-style checks
  * (completion rate) that are genuinely fractional.
@@ -60,7 +52,8 @@ const ORDER_SHAPE = {
   // a report where every money figure is zero — and pass.
   totalIqd: true, discountIqd: true,
   status: true, paymentStatus: true, paymentMethod: true, createdAt: true,
-  items: { select: { productId: true, quantity: true, price: true, priceIqd: true, size: true, color: true } },
+  refundedIqd: true,
+  items: { select: { productId: true, quantity: true, returnedQuantity: true, price: true, priceIqd: true, size: true, color: true } },
   user: { select: { id: true, name: true, email: true, phone: true } },
 } as const
 
@@ -86,117 +79,86 @@ async function verifyPeriod(key: PeriodKey, now: Date) {
   const sales = summariseSales(periodOrders as AnalyticsOrder[])
   const inWindow = { createdAt: { gte: since } }
 
-  /* Money, straight from Postgres. */
-  const collected = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, paymentStatus: 'PAID' },
-  })
-  check('collected', sales.collected, collected._sum.totalIqd ?? 0)
-  check(
-    'collected orders',
-    sales.collectedOrders,
-    await prisma.order.count({ where: { ...inWindow, paymentStatus: 'PAID' } })
-  )
+  /* Money, straight from Postgres.
 
-  const outstanding = await prisma.order.aggregate({
-    _sum: { totalIqd: true },
-    where: { ...inWindow, status: { notIn: NOT_STANDING }, paymentStatus: { not: 'PAID' } },
-  })
-  check('outstanding', sales.outstanding, outstanding._sum.totalIqd ?? 0)
+     Written as SQL over the raw columns, independently of lib/orders/returns.ts:
+     an order's refund is its whole total once RETURNED, otherwise refundedIqd;
+     a line's kept units are 0 once the order is RETURNED, otherwise
+     quantity - returnedQuantity. */
+  const sinceIso = since.toISOString()
+  const one = async (sql: string): Promise<number> => {
+    const rows = await prisma.$queryRawUnsafe<{ v: unknown }[]>(sql, sinceIso)
+    return Number(rows[0]?.v ?? 0)
+  }
+  const REFUND = `(CASE WHEN o."status" = 'RETURNED' THEN o."totalIqd" ELSE o."refundedIqd" END)`
+  const NET = `(o."totalIqd" - ${REFUND})`
+  const KEPT = `(CASE WHEN o."status" = 'RETURNED' THEN 0 ELSE i."quantity" - i."returnedQuantity" END)`
+  const W = `o."createdAt" >= $1::timestamptz`
+  const sumOrders = (expr: string, where: string) =>
+    one(`SELECT COALESCE(SUM(${expr}), 0) AS v FROM "Order" o WHERE ${W} AND ${where}`)
+  const countOrders = (where: string) =>
+    one(`SELECT COUNT(*) AS v FROM "Order" o WHERE ${W} AND ${where}`)
 
-  const refund = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: { in: NOT_STANDING }, paymentStatus: 'PAID' },
-  })
-  check('refund due', sales.refundDue, refund._sum.totalIqd ?? 0)
+  const PAID = `o."paymentStatus" = 'PAID'`
+  const LIVE = `o."status" NOT IN ('CANCELLED', 'RETURNED')`
+  const HAS_RETURNS = `(o."status" = 'RETURNED' OR EXISTS (SELECT 1 FROM "OrderItem" r WHERE r."orderId" = o."id" AND r."returnedQuantity" > 0))`
 
-  const discounts = await prisma.order.aggregate({
-    _sum: { discountIqd: true }, where: { ...inWindow, status: { notIn: NOT_STANDING } },
-  })
-  check('discounts (live orders only)', sales.discounts, discounts._sum.discountIqd ?? 0)
+  check('collected (net of refunds)', sales.collected, await sumOrders(NET, PAID))
+  check('collected orders', sales.collectedOrders, await countOrders(PAID))
 
-  const cancelled = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: { in: NOT_STANDING } },
-  })
-  check('cancelled amount', sales.cancelledAmount, cancelled._sum.totalIqd ?? 0)
-  check(
-    'cancelled orders',
-    sales.cancelledOrders,
-    await prisma.order.count({ where: { ...inWindow, status: { in: NOT_STANDING } } })
-  )
+  check('outstanding (net of refunds)', sales.outstanding,
+    await sumOrders(NET, `${LIVE} AND o."paymentStatus" <> 'PAID'`))
 
-  const returned = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, _count: true, where: { ...inWindow, status: 'RETURNED' },
-  })
-  check('returned amount', sales.returnedAmount, returned._sum.totalIqd ?? 0)
-  check('returned orders', sales.returnedOrders, returned._count)
+  check('refund due', sales.refundDue,
+    await sumOrders(NET, `o."status" = 'CANCELLED' AND ${PAID}`))
 
-  check(
-    'orders placed',
-    sales.placedOrders,
-    await prisma.order.count({ where: inWindow })
-  )
+  check('discounts (kept units, live orders)', sales.discounts, await one(`
+    SELECT COALESCE(SUM(GREATEST(0, o."discountIqd" - (COALESCE(rv.v, 0) - o."refundedIqd"))), 0) AS v
+    FROM "Order" o
+    LEFT JOIN (SELECT "orderId", SUM("returnedQuantity" * "priceIqd") AS v FROM "OrderItem" GROUP BY 1) rv
+      ON rv."orderId" = o."id"
+    WHERE ${W} AND ${LIVE}`))
+
+  check('not completed amount (cancelled + refunded)', sales.cancelledAmount,
+    (await sumOrders(REFUND, 'TRUE')) + (await sumOrders(NET, `o."status" = 'CANCELLED'`)))
+  check('not completed orders', sales.cancelledOrders, await countOrders(`NOT ${LIVE}`))
+
+  check('returned amount', sales.returnedAmount, await sumOrders(REFUND, 'TRUE'))
+  check('returned orders (any units back)', sales.returnedOrders, await countOrders(HAS_RETURNS))
+
+  check('orders placed', sales.placedOrders, await countOrders('TRUE'))
 
   /* Payment method split. */
   for (const method of ['COD', 'WAYLE'] as const) {
-    const paid = await prisma.order.aggregate({
-      _sum: { totalIqd: true },
-      where: { ...inWindow, paymentMethod: method, paymentStatus: 'PAID' },
-    })
-    check(`${method}: paid amount`, sales.byMethod[method].paidAmount, paid._sum.totalIqd ?? 0)
-    check(
-      `${method}: paid orders`,
-      sales.byMethod[method].paid,
-      await prisma.order.count({ where: { ...inWindow, paymentMethod: method, paymentStatus: 'PAID' } })
-    )
-    check(
-      `${method}: placed`,
-      sales.byMethod[method].placed,
-      await prisma.order.count({ where: { ...inWindow, paymentMethod: method } })
-    )
+    const M = `o."paymentMethod" = '${method}'`
+    check(`${method}: paid amount`, sales.byMethod[method].paidAmount, await sumOrders(NET, `${M} AND ${PAID}`))
+    check(`${method}: paid orders`, sales.byMethod[method].paid, await countOrders(`${M} AND ${PAID}`))
+    check(`${method}: placed`, sales.byMethod[method].placed, await countOrders(M))
   }
 
   /* Distinct buyers. */
-  const buyerGroups = await prisma.order.groupBy({
-    by: ['userId'], where: { ...inWindow, paymentStatus: 'PAID' },
-  })
-  check('distinct buyers', sales.buyers, buyerGroups.length)
+  check('distinct buyers', sales.buyers,
+    await one(`SELECT COUNT(DISTINCT o."userId") AS v FROM "Order" o WHERE ${W} AND ${PAID}`))
 
-  /* Units sold, summed by the database over paid orders. */
-  const paidIds = (
-    await prisma.order.findMany({ where: { ...inWindow, paymentStatus: 'PAID' }, select: { id: true } })
-  ).map((o) => o.id)
-  const soldUnits = await prisma.orderItem.aggregate({
-    _sum: { quantity: true }, where: { orderId: { in: paidIds } },
-  })
-  check('units sold', sales.unitsSold, soldUnits._sum.quantity ?? 0)
+  /* Units sold: kept units on paid orders, summed by the database. */
+  check('units sold (kept units)', sales.unitsSold, await one(`
+    SELECT COALESCE(SUM(${KEPT}), 0) AS v
+    FROM "OrderItem" i JOIN "Order" o ON o."id" = i."orderId"
+    WHERE ${W} AND ${PAID}`))
 
-  /* Total sales: what was collected plus what is still owed, straight from
-     Postgres rather than from the two figures above added together. */
-  const standing = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: { notIn: NOT_STANDING } },
-  })
-  const standingPaid = await prisma.order.aggregate({
-    _sum: { totalIqd: true }, where: { ...inWindow, status: { in: NOT_STANDING }, paymentStatus: 'PAID' },
-  })
-  // Orders that stand, plus any cancelled ones whose money was still taken.
-  check(
-    'TOTAL SALES (collected + outstanding)',
-    sales.netSales,
-    (standing._sum.totalIqd ?? 0) + (standingPaid._sum.totalIqd ?? 0)
-  )
-  check(
-    'total sales orders',
-    sales.netSalesOrders,
-    (await prisma.order.count({ where: { ...inWindow, status: { notIn: NOT_STANDING } } })) +
-      (await prisma.order.count({ where: { ...inWindow, status: { in: NOT_STANDING }, paymentStatus: 'PAID' } }))
-  )
+  /* Total sales: what was collected plus what is still owed. */
+  check('TOTAL SALES (collected + outstanding)', sales.netSales,
+    (await sumOrders(NET, PAID)) + (await sumOrders(NET, `${LIVE} AND o."paymentStatus" <> 'PAID'`)))
+
   check('IDENTITY placed = total sales + lost', sales.placedAmount,
     sales.netSales + (sales.cancelledAmount - sales.refundDue))
 
-  /* The books must balance: everything placed is either banked, still owed, or
-     cancelled-and-never-paid. Cancelled-but-paid sits in both `collected` and
-     `cancelledAmount` on purpose, so it is subtracted once here. */
+  /* The books must balance: everything placed is banked, still owed, refunded,
+     or cancelled-and-never-paid. Cancelled-but-paid sits in both `collected`
+     and the lost figure on purpose, so it is subtracted once here. */
   const balance = sales.collected + sales.outstanding + (sales.cancelledAmount - sales.refundDue)
   check('IDENTITY placed = collected + outstanding + lost', sales.placedAmount, balance)
+  check('IDENTITY placed (SQL) = report placed', sales.placedAmount, await sumOrders(`o."totalIqd"`, 'TRUE'))
 
   /* Inventory. */
   const liveOrders = allOrders.filter((o) => o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'RETURNED')
@@ -207,9 +169,11 @@ async function verifyPeriod(key: PeriodKey, now: Date) {
 
   const liveIds = liveOrders.map((o) => o.id)
   const reserved = await prisma.orderItem.aggregate({
-    _sum: { quantity: true }, where: { orderId: { in: liveIds } },
+    _sum: { quantity: true, returnedQuantity: true }, where: { orderId: { in: liveIds } },
   })
-  check('inventory: total reserved', inventory.totalReserved, reserved._sum.quantity ?? 0)
+  // Returned units are back on the shelf, so only kept units are reserved.
+  check('inventory: total reserved (kept units)', inventory.totalReserved,
+    (reserved._sum.quantity ?? 0) - (reserved._sum.returnedQuantity ?? 0))
 
   const zeroProducts = products.filter(
     (p) => p.variants.reduce((s, v) => s + v.stock, 0) === 0

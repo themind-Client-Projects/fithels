@@ -56,6 +56,7 @@ export async function GET(request: NextRequest) {
       totalIqd: true,
       discount: true,
       discountIqd: true,
+      refundedIqd: true,
       status: true,
       paymentStatus: true,
       paymentMethod: true,
@@ -64,6 +65,7 @@ export async function GET(request: NextRequest) {
         select: {
           productId: true,
           quantity: true,
+          returnedQuantity: true,
           price: true,
           priceIqd: true,
           size: true,

@@ -1,5 +1,6 @@
 import { DEFAULT_USD_TO_IQD_RATE } from '@/lib/currency'
 import { compareSizes, type SizeSystem } from '@/lib/products/sizes'
+import { keptQuantity, refundedIqdOf, returnedQuantityOf } from '@/lib/orders/returns'
 
 /**
  * Dashboard analytics.
@@ -55,6 +56,8 @@ export function periodStart(key: PeriodKey, now: Date): Date {
 export interface AnalyticsItem {
   productId: string
   quantity: number
+  /** Units handed back. Only quantity - returnedQuantity was sold. */
+  returnedQuantity?: number
   price: number
   priceIqd: number
   size: string | null
@@ -75,6 +78,8 @@ export interface AnalyticsOrder {
   totalIqd: number
   discount: number
   discountIqd: number
+  /** Dinars handed back for returned units; the order is worth total - this. */
+  refundedIqd?: number
   status: string
   paymentStatus: string
   paymentMethod: string
@@ -119,9 +124,17 @@ const isPaid = (o: AnalyticsOrder) => o.paymentStatus === 'PAID'
  * been paid is REFUNDED, not PAID, so it leaves collected revenue on its own.
  */
 const isCancelled = (o: AnalyticsOrder) => o.status === 'CANCELLED' || o.status === 'RETURNED'
-const isReturned = (o: AnalyticsOrder) => o.status === 'RETURNED'
-const unitsOf = (o: AnalyticsOrder) =>
-  o.items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0)
+/** Units the customer kept — returned units were never sold. */
+const kept = (o: AnalyticsOrder, i: AnalyticsItem) => keptQuantity(i, o.status)
+const unitsOf = (o: AnalyticsOrder) => o.items.reduce((sum, i) => sum + kept(o, i), 0)
+/** Some or all of the order came back. */
+const hasReturns = (o: AnalyticsOrder) =>
+  o.status === 'RETURNED' || o.items.some((i) => returnedQuantityOf(i, o.status) > 0)
+/**
+ * Dinars the order is worth after returns. Every money figure reads this, not
+ * the placed total: a 3-pair order with one pair returned earned two pairs.
+ */
+const netOf = (o: AnalyticsOrder) => money(o.totalIqd) - refundedIqdOf(o)
 const money = (v: unknown) => Number(v) || 0
 
 /* ── Sales ──────────────────────────────────────────────────────────────── */
@@ -179,6 +192,11 @@ export function summariseSales(orders: readonly AnalyticsOrder[]) {
 
   for (const o of orders) {
     const total = money(o.totalIqd)
+    // Handed back for returned units (all of it on a RETURNED order). It is
+    // money the order no longer earns, so it joins the "not completed" figure,
+    // and everything else below works on what is left.
+    const refunded = refundedIqdOf(o)
+    const net = total - refunded
     const method = byMethod[o.paymentMethod] ?? (byMethod[o.paymentMethod] = emptyMethod())
 
     placedAmount += total
@@ -189,38 +207,47 @@ export function summariseSales(orders: readonly AnalyticsOrder[]) {
       // Banked. Counted even if the order was later cancelled — the money did
       // arrive, and hiding it would make the page disagree with the bank. What
       // is owed back shows separately as refundDue.
-      collected += total
+      collected += net
       collectedOrders += 1
       buyers.add(o.userId)
       unitsSold += unitsOf(o)
       method.paid += 1
-      method.paidAmount += total
+      method.paidAmount += net
     }
 
+    if (hasReturns(o)) {
+      returnedAmount += refunded
+      returnedOrders += 1
+    }
+
+    // Lost: what was refunded on any order, plus the rest of a cancelled one.
+    const lost = refunded + (o.status === 'CANCELLED' ? net : 0)
+    cancelledAmount += lost
+    method.cancelledAmount += lost
+
     if (isCancelled(o)) {
-      cancelledAmount += total
       cancelledOrders += 1
       method.cancelled += 1
-      method.cancelledAmount += total
-      if (isReturned(o)) {
-        returnedAmount += total
-        returnedOrders += 1
-      }
-      if (isPaid(o)) {
-        refundDue += total
+      if (o.status === 'CANCELLED' && isPaid(o)) {
+        refundDue += net
         refundDueOrders += 1
       }
     } else {
       // Live and unpaid: invoiced, not collected. For a cash-on-delivery shop
-      // this is money out with drivers.
-      if (!isPaid(o)) {
-        outstanding += total
+      // this is money out with drivers — less anything handed back at the door.
+      if (!isPaid(o) && net > 0) {
+        outstanding += net
         outstandingOrders += 1
         method.outstanding += 1
-        method.outstandingAmount += total
+        method.outstandingAmount += net
       }
-      // A discount on a cancelled order cost the shop nothing.
-      discounts += money(o.discountIqd)
+      // A discount on a cancelled order cost the shop nothing, and the share of
+      // it that went back with returned units cost nothing either: the refund
+      // was the units' DISCOUNTED value, so the discount on them was never given.
+      const returnedValue = o.items.reduce(
+        (sum, i) => sum + returnedQuantityOf(i, o.status) * money(i.priceIqd), 0
+      )
+      discounts += Math.max(0, money(o.discountIqd) - (returnedValue - refunded))
     }
 
     if (o.paymentStatus === 'FAILED') method.failed += 1
@@ -236,6 +263,9 @@ export function summariseSales(orders: readonly AnalyticsOrder[]) {
    * everything placed:
    *
    *     placed = netSales + (cancelled - refundDue)
+   *
+   * where "cancelled" (the page's "not completed") also carries every dinar
+   * refunded for returned units.
    *
    * The page showed the two halves without ever showing the sum, which left
    * "what did I sell this month" as a question the shop had to do in its head.
@@ -436,13 +466,14 @@ export function summariseCustomers(
     if (!row.lastOrderAt || placedAt > row.lastOrderAt) row.lastOrderAt = placedAt
 
     if (isPaid(o)) {
-      row.lifetimeSpend += money(o.totalIqd)
+      row.lifetimeSpend += netOf(o)
       row.lifetimePaidOrders += 1
-      row.largestPaidOrder = Math.max(row.largestPaidOrder, money(o.totalIqd))
+      row.largestPaidOrder = Math.max(row.largestPaidOrder, netOf(o))
       lifetimePaid.set(o.userId, (lifetimePaid.get(o.userId) ?? 0) + 1)
       let seen = boughtProducts.get(o.userId)
       if (!seen) boughtProducts.set(o.userId, (seen = new Set()))
-      for (const item of o.items) seen.add(item.productId)
+      // Only what they kept: a shoe they sent back is not one they bought.
+      for (const item of o.items) if (kept(o, item) > 0) seen.add(item.productId)
     }
   }
 
@@ -476,7 +507,7 @@ export function summariseCustomers(
     inPeriod.add(o.userId)
     if (isPaid(o)) {
       row.paidOrders += 1
-      row.spend += money(o.totalIqd)
+      row.spend += netOf(o)
     }
     if (isCancelled(o)) row.cancelledOrders += 1
   }
@@ -553,7 +584,8 @@ export function summariseInventory(
     for (const item of o.items) {
       reservedByProduct.set(
         item.productId,
-        (reservedByProduct.get(item.productId) ?? 0) + (Number(item.quantity) || 0)
+        // Returned units are already back in the variant rows.
+        (reservedByProduct.get(item.productId) ?? 0) + kept(o, item)
       )
     }
   }
@@ -641,6 +673,8 @@ export function summariseTopProducts(
   for (const o of orders) {
     if (!isPaid(o)) continue
     for (const item of o.items) {
+      const quantity = kept(o, item)
+      if (quantity === 0) continue
       let row = rows.get(item.productId)
       if (!row) {
         row = {
@@ -652,7 +686,6 @@ export function summariseTopProducts(
         }
         rows.set(item.productId, row)
       }
-      const quantity = Number(item.quantity) || 0
       row.units += quantity
       // The price CHARGED on the line, not today's price — a shoe discounted
       // since the sale must not restate what it earned.

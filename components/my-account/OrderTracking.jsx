@@ -11,6 +11,7 @@ import CurrencyFormatter from "@/components/common/CurrencyFormatter";
 import ReorderButton from "@/components/my-account/ReorderButton";
 import { Clock, CheckCircle2, Package, Truck, Home, Check } from "lucide-react";
 import { orderLabel } from "@/lib/orders/reference";
+import { netTotalIqd, netTotalUsd, refundedIqdOf, refundedUsdOf, returnedQuantityOf } from "@/lib/orders/returns";
 import { formatDateTime, formatDateLong } from "@/lib/format-date";
 
 const STATUS_STEPS = ["PENDING", "CONFIRMED", "PROCESSING", "IN_DELIVERY", "DELIVERED"];
@@ -319,6 +320,11 @@ export default function OrderTracking({ orderId }) {
                       {item.size && <span> · {t("size")}: {item.size}</span>}
                       {item.color && <span> · {t("color")}: {item.color}</span>}
                     </div>
+                    {returnedQuantityOf(item, order.status) > 0 && (
+                      <div style={{ fontSize: "12px", color: "#475569", fontWeight: 600, marginTop: "4px" }}>
+                        ↩ {t("itemReturned", { count: returnedQuantityOf(item, order.status) })}
+                      </div>
+                    )}
                   </div>
                   <div style={{ fontWeight: 600 }}>
                     <CurrencyFormatter
@@ -406,6 +412,24 @@ export default function OrderTracking({ orderId }) {
                   <CurrencyFormatter price={order.total} priceIqd={order.totalIqd} />
                 </h5>
               </div>
+              {/* After a return: what went back, and what the order now comes to. */}
+              {refundedIqdOf(order) > 0 && (
+                <>
+                  <div className="d-flex justify-content-between" style={{ marginTop: "8px", color: "#475569" }}>
+                    <span>{t("refundedAmount")}</span>
+                    <span>
+                      −{" "}
+                      <CurrencyFormatter price={refundedUsdOf(order)} priceIqd={refundedIqdOf(order)} />
+                    </span>
+                  </div>
+                  <div className="d-flex justify-content-between" style={{ marginTop: "8px", fontWeight: 700 }}>
+                    <span>{t("totalAfterReturn")}</span>
+                    <span>
+                      <CurrencyFormatter price={netTotalUsd(order)} priceIqd={netTotalIqd(order)} />
+                    </span>
+                  </div>
+                </>
+              )}
 
               <div style={{ marginTop: "20px" }}>
                 <ReorderButton order={order} variant="block" />

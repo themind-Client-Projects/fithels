@@ -284,11 +284,21 @@ model Order {
   estimatedDelivery DateTime?
   deliveredAt       DateTime?
 
-  // Return (الاسترجاع). Set together, once, by POST /api/orders/[id]/return —
-  // the only way into RETURNED. Both nullable so adding them changes no
-  // existing row.
+  // Returns (الاسترجاع). Written only by POST /api/orders/[id]/return, which
+  // can take back some lines, some units of a line, or everything. The units
+  // live on OrderItem.returnedQuantity; each press is recorded in OrderReturn.
+  //
+  // returnedAt / returnReason describe the LATEST return. RETURNED is reached
+  // only when every unit of every line has come back.
   returnedAt   DateTime?
   returnReason String?
+  /// Money handed back for returned units so far, in both currencies, with the
+  /// order's coupon discount shared across lines in proportion to their value.
+  /// What the order is now worth is total - refunded; every revenue figure
+  /// reads it that way. Equal to total once the order is fully RETURNED.
+  refunded     Float @default(0)
+  refundedIqd  Int   @default(0)
+  returns      OrderReturn[]
 
   // Customer feedback (after delivery)
   rating   Int?
@@ -368,9 +378,32 @@ model OrderItem {
   priceIqd  Int     @default(0)
   size      String?
   color     String?
+  /// Units of this line the customer handed back, 0..quantity. Those units are
+  /// back on the variant's stock; quantity - returnedQuantity is what was kept.
+  /// The range is also enforced by a CHECK constraint in the database.
+  returnedQuantity Int @default(0)
 
   @@index([orderId])
   @@index([productId])
+}
+
+/// One press of the return button: which units came back, why, who did it, and
+/// how much money that returned. An audit trail, never edited after insert.
+model OrderReturn {
+  id          String   @id @default(cuid())
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId     String
+  /// Snapshot of the lines returned: [{ itemId, productId, size, color, quantity }].
+  items       Json
+  reason      String?
+  refunded    Float
+  refundedIqd Int
+  /// Staff member who pressed the button. Plain id, not a relation, so the
+  /// record survives that account being deleted.
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([orderId])
 }
 
 enum Role {

@@ -224,6 +224,8 @@ async function main() {
   const items = await prisma.orderItem.findMany({
     select: {
       quantity: true,
+      // Returned units are already back on the shelf; only the rest are held.
+      returnedQuantity: true,
       size: true,
       color: true,
       product: { select: { slug: true } },
@@ -237,21 +239,22 @@ async function main() {
   let unreturnable = 0
   for (const it of items) {
     const slug = it.product?.slug ?? '(deleted product)'
+    const held = it.quantity - it.returnedQuantity
     if (!it.size || !it.color) {
       if (it.order.status !== 'CANCELLED' && it.order.status !== 'RETURNED') {
-        unreturnable += it.quantity
+        unreturnable += held
         // Pre-migration: nothing to repair, so it does not fail the gate. The
         // line below, by contrast, IS the shop's doing — a size or colour was
         // retired while an open order still needed it — and stays an error
         // because restoring the pair fixes it.
-        old(slug, `order ${it.order.id}: line records no size/colour — ${it.quantity} unit(s) could not be returned if cancelled`)
+        old(slug, `order ${it.order.id}: line records no size/colour — ${held} unit(s) could not be returned if cancelled`)
       }
       continue
     }
     if (!pairs.has(`${slug}${SEP}${it.size}${SEP}${it.color}`)) {
       if (it.order.status !== 'CANCELLED' && it.order.status !== 'RETURNED') {
-        unreturnable += it.quantity
-        note(slug, `order ${it.order.id}: line (${it.size} / ${it.color}) no longer exists — ${it.quantity} unit(s) could not be returned if cancelled`)
+        unreturnable += held
+        note(slug, `order ${it.order.id}: line (${it.size} / ${it.color}) no longer exists — ${held} unit(s) could not be returned if cancelled`)
       }
     }
   }
@@ -303,7 +306,7 @@ async function main() {
     },
     select: {
       id: true, createdAt: true, status: true, paymentStatus: true, paymentMethod: true,
-      items: { select: { quantity: true } },
+      items: { select: { quantity: true, returnedQuantity: true } },
     },
     orderBy: { createdAt: 'asc' },
   })
@@ -312,7 +315,7 @@ async function main() {
     issue:
       `${o.paymentMethod} ${o.status}/${o.paymentStatus}, ` +
       `${Math.floor((Date.now() - o.createdAt.getTime()) / 86_400_000)} days old, ` +
-      `holding ${o.items.reduce((sum, i) => sum + i.quantity, 0)} unit(s) off the shelf`,
+      `holding ${o.items.reduce((sum, i) => sum + i.quantity - i.returnedQuantity, 0)} unit(s) off the shelf`,
   }))
 
   const bySystem = products.reduce<Record<string, number>>((acc, p) => {

@@ -64,5 +64,8 @@
   "paymentFailed": "Payment failed",
   "paymentExpired": "Payment window expired",
   "orderReturned": "Returned",
-  "refunded": "Refunded"
+  "refunded": "Refunded",
+  "itemReturned": "{count} returned",
+  "refundedAmount": "Refunded",
+  "totalAfterReturn": "Total after return"
 }

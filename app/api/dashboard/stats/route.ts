@@ -21,7 +21,15 @@ import { getAuthUser } from '@/lib/auth-utils'
  * The figures the old number conflated are returned alongside it rather than
  * thrown away — for a cash-on-delivery shop, "how much is out with drivers" is
  * as important as "how much have we banked".
+ *
+ * RETURNS: every money figure is net of refundedIqd — the dinars handed back
+ * for returned units. A paid order of three pairs with one returned has
+ * banked two pairs' worth, and that is what is reported.
  */
+/** Sum of totals less sum of refunds: what a set of orders is worth now. */
+const net = (sum: { totalIqd: number | null; refundedIqd: number | null }) =>
+  (sum.totalIqd ?? 0) - (sum.refundedIqd ?? 0)
+
 export async function GET() {
   try {
     const user = await getAuthUser()
@@ -37,6 +45,8 @@ export async function GET() {
       outstanding,
       refundDue,
       discounts,
+      returnedPartly,
+      returnedFully,
       activeProducts,
       totalCustomers,
       recentOrders,
@@ -45,19 +55,22 @@ export async function GET() {
 
       prisma.order.count({ where: { status: 'CANCELLED' } }),
 
-      prisma.order.count({ where: { status: 'RETURNED' } }),
+      // Orders with anything returned: fully RETURNED, or some units back.
+      prisma.order.count({
+        where: { OR: [{ status: 'RETURNED' }, { items: { some: { returnedQuantity: { gt: 0 } } } }] },
+      }),
 
       // Banked. Includes orders later cancelled: the money did arrive, and
       // hiding it would make the ledger disagree with the bank.
       prisma.order.aggregate({
-        _sum: { totalIqd: true },
+        _sum: { totalIqd: true, refundedIqd: true },
         _count: true,
         where: { paymentStatus: 'PAID' },
       }),
 
       // Live orders still owing — mostly cash awaiting delivery.
       prisma.order.aggregate({
-        _sum: { totalIqd: true },
+        _sum: { totalIqd: true, refundedIqd: true },
         _count: true,
         // RETURNED is excluded like CANCELLED: a cash order handed back at the
         // door is not money still out with the driver.
@@ -68,16 +81,29 @@ export async function GET() {
       // to action by hand; the payment webhook flags them
       // PAID_BUT_ORDER_CANCELLED_NEEDS_RECONCILIATION.
       prisma.order.aggregate({
-        _sum: { totalIqd: true },
+        _sum: { totalIqd: true, refundedIqd: true },
         _count: true,
         where: { status: 'CANCELLED', paymentStatus: 'PAID' },
       }),
 
-      // What coupons have cost, over orders that actually stand.
-      prisma.order.aggregate({
-        _sum: { discountIqd: true },
-        where: { status: { notIn: ['CANCELLED', 'RETURNED'] } },
-      }),
+      // What coupons have cost, over orders that actually stand — less the
+      // share that went back with returned units (their refund was the
+      // discounted value, so that part of the discount was never given). Same
+      // rule as summariseSales in lib/analytics/report.ts.
+      prisma.$queryRaw<{ sum: bigint | null }[]>`
+        SELECT SUM(GREATEST(0, o."discountIqd" - (COALESCE(r.value, 0) - o."refundedIqd"))) AS sum
+        FROM "Order" o
+        LEFT JOIN (
+          SELECT "orderId", SUM("returnedQuantity" * "priceIqd") AS value
+          FROM "OrderItem" GROUP BY "orderId"
+        ) r ON r."orderId" = o."id"
+        WHERE o."status" NOT IN ('CANCELLED', 'RETURNED')`,
+
+      // Money handed back for returned units, on every order. A RETURNED order
+      // counts its whole total, whatever refundedIqd says, so a row returned
+      // before per-line returns existed is still counted in full.
+      prisma.order.aggregate({ _sum: { refundedIqd: true }, where: { status: { not: 'RETURNED' } } }),
+      prisma.order.aggregate({ _sum: { totalIqd: true }, where: { status: 'RETURNED' } }),
 
       prisma.product.count({ where: { isActive: true } }),
 
@@ -99,16 +125,18 @@ export async function GET() {
 
       // The headline figure. Same key as before so nothing breaks, but it now
       // means collected rather than merely invoiced.
-      totalRevenue: collected._sum.totalIqd ?? 0,
+      totalRevenue: net(collected._sum),
       paidOrders: collected._count,
 
-      outstandingRevenue: outstanding._sum.totalIqd ?? 0,
+      outstandingRevenue: net(outstanding._sum),
       outstandingOrders: outstanding._count,
 
-      refundDueAmount: refundDue._sum.totalIqd ?? 0,
+      refundDueAmount: net(refundDue._sum),
       refundDueOrders: refundDue._count,
 
-      totalDiscounts: discounts._sum.discountIqd ?? 0,
+      totalDiscounts: Number(discounts[0]?.sum ?? 0),
+
+      returnedAmount: (returnedPartly._sum.refundedIqd ?? 0) + (returnedFully._sum.totalIqd ?? 0),
 
       activeProducts,
       totalCustomers,

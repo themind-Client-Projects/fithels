@@ -7,6 +7,7 @@ import { useSession } from "next-auth/react";
 import { useTranslations } from "next-intl";
 import CurrencyFormatter from "@/components/common/CurrencyFormatter";
 import { orderLabel } from "@/lib/orders/reference";
+import { netTotalIqd, netTotalUsd } from "@/lib/orders/returns";
 import { formatDateLong } from "@/lib/format-date";
 
 /** Delivery lifecycle, in order. CANCELLED sits outside it. */
@@ -150,16 +151,17 @@ export default function AccountOverview() {
     (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED" && o.status !== "RETURNED"
   ).length;
   // Only count orders that were actually collected — pending and cancelled
-  // orders are not money the customer has spent.
+  // orders are not money the customer has spent — and only what they kept:
+  // money handed back for returned items is not spent either.
   const spent = orders
     .filter((o) => o.paymentStatus === "PAID")
-    .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    .reduce((sum, o) => sum + netTotalUsd(o), 0);
   // Summed in dinars from the stored dinar totals. Converting the dollar sum
   // would show the customer a lifetime figure a few dinars off what they
   // actually paid, because the two prices are set independently.
   const spentIqd = orders
     .filter((o) => o.paymentStatus === "PAID")
-    .reduce((sum, o) => sum + (Number(o.totalIqd) || 0), 0);
+    .reduce((sum, o) => sum + netTotalIqd(o), 0);
 
   const stats = [
     { label: t("totalOrders"), value: orders.length },

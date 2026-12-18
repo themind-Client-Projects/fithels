@@ -64,5 +64,8 @@
   "paymentFailed": "فشلت عملية الدفع",
   "paymentExpired": "انتهت مهلة الدفع",
   "orderReturned": "تم إرجاع الطلب",
-  "refunded": "تم استرجاع المبلغ"
+  "refunded": "تم استرجاع المبلغ",
+  "itemReturned": "تم إرجاع {count}",
+  "refundedAmount": "المبلغ المُسترجَع",
+  "totalAfterReturn": "الإجمالي بعد الإرجاع"
 }

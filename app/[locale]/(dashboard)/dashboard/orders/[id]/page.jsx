@@ -20,6 +20,7 @@ import { ArrowLeft, Star, User, Truck, Receipt, Package, Calendar, Pencil } from
 import Image from "next/image";
 import { orderLabel } from "@/lib/orders/reference";
 import { formatDateTime } from "@/lib/format-date";
+import { netTotalIqd, netTotalUsd, refundedIqdOf, refundedUsdOf, returnedQuantityOf } from "@/lib/orders/returns";
 
 const ORDER_STATUSES = [
   "PENDING",
@@ -349,6 +350,20 @@ export default function OrderDetailPage() {
               <span style={{ fontSize: "0.875rem", color: "#1a1a2e", fontWeight: 700 }}>{t("total")}</span>
               <span style={{ fontSize: "1.25rem", color: "#1a1a2e", fontWeight: 800, direction: "ltr" }}>{money(order.total, order.totalIqd)}</span>
             </div>
+            {/* After any return: what went back, and what the order is now worth.
+                This net figure is the one every revenue number uses. */}
+            {refundedIqdOf(order) > 0 && (
+              <>
+                <div style={{ padding: "1rem 1.5rem", borderBottom: "1px solid #f1f3f5", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.875rem", color: "#475569", fontWeight: 600 }}>{t("refundedAmount")}</span>
+                  <span style={{ fontSize: "0.875rem", color: "#475569", fontWeight: 700, direction: "ltr" }}>− {money(refundedUsdOf(order), refundedIqdOf(order))}</span>
+                </div>
+                <div style={{ padding: "1.25rem 1.5rem", borderBottom: "1px solid #f1f3f5", backgroundColor: "#f8f9fa", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.875rem", color: "#1a1a2e", fontWeight: 700 }}>{t("totalAfterReturn")}</span>
+                  <span style={{ fontSize: "1.25rem", color: "#1a1a2e", fontWeight: 800, direction: "ltr" }}>{money(netTotalUsd(order), netTotalIqd(order))}</span>
+                </div>
+              </>
+            )}
             <div style={{ padding: "1.5rem", marginTop: "auto", borderTop: "1px solid #f1f3f5" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
                 <p style={{ fontSize: "0.875rem", fontWeight: 700, color: "#495057", margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -440,6 +455,11 @@ export default function OrderDetailPage() {
                     {item.size && <span>{t("size")}: {item.size}</span>}
                     {item.color && <span>{t("color")}: {item.color}</span>}
                   </div>
+                  {returnedQuantityOf(item, order.status) > 0 && (
+                    <span style={{ marginTop: "0.375rem", alignSelf: "flex-start", fontSize: "0.75rem", fontWeight: 700, color: "#475569", backgroundColor: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "9999px", padding: "0.125rem 0.5rem" }}>
+                      ↩ {t("returnedQty", { count: returnedQuantityOf(item, order.status) })}
+                    </span>
+                  )}
                 </div>
               </div>
               
@@ -453,6 +473,43 @@ export default function OrderDetailPage() {
           ))}
         </div>
       </div>
+
+      {/* Return history: one row per press of the return button. */}
+      {order.returns?.length > 0 && (
+        <div style={{ marginTop: "1.5rem", borderRadius: "1rem", border: "1px solid #e9ecef", backgroundColor: "#fff", boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)", overflow: "hidden" }}>
+          <div style={{ padding: "1.5rem 1.5rem 1rem", borderBottom: "1px solid #f1f3f5" }}>
+            <h2 style={{ fontSize: "1.125rem", fontWeight: 700, color: "#1a1a2e", margin: 0 }}>↩ {t("returnHistory")}</h2>
+          </div>
+          {order.returns.map((r) => {
+            const lines = Array.isArray(r.items) ? r.items : [];
+            const units = lines.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0);
+            return (
+              <div key={r.id} style={{ padding: "1rem 1.5rem", borderBottom: "1px solid #f1f3f5", display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "0.875rem", fontWeight: 700, color: "#1a1a2e" }}>
+                    {formatDateTime(r.createdAt)} · {t("returnHistoryUnits", { count: units })}
+                  </span>
+                  <span style={{ fontSize: "0.875rem", fontWeight: 700, color: "#475569", direction: "ltr" }}>− {money(r.refunded, r.refundedIqd)}</span>
+                </div>
+                <div style={{ fontSize: "0.8125rem", color: "#6c757d" }}>
+                  {lines.map((l, i) => {
+                    const item = order.items?.find((it) => it.id === l.itemId);
+                    const title = item?.product?.titleAr || item?.product?.titleEn || t("unknownProduct");
+                    return (
+                      <div key={i}>
+                        {title} — {l.quantity} × {[l.size, l.color].filter(Boolean).join(" / ")}
+                      </div>
+                    );
+                  })}
+                </div>
+                {r.reason && (
+                  <div dir="auto" style={{ fontSize: "0.8125rem", color: "#1a1a2e", fontStyle: "italic" }}>“{r.reason}”</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Customer Feedback (shown if delivered and feedback exists) */}
       {order.status === "DELIVERED" && (order.rating || order.feedback) && (

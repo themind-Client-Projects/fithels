@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Plus } from "lucide-react";
 import { orderLabel } from "@/lib/orders/reference";
 import { formatDate } from "@/lib/format-date";
+import { netTotalIqd, netTotalUsd, refundedIqdOf } from "@/lib/orders/returns";
 
 const StatusSelectCell = ({ order }) => {
   const t = useTranslations("Dashboard");
@@ -217,9 +218,20 @@ export default function OrdersPage() {
     {
       header: t("total"),
       accessorKey: "total",
-      cell: ({ row }) => (
-        <span className="font-bold text-foreground">{money(row.total, row.totalIqd)}</span>
-      ),
+      cell: ({ row }) =>
+        // Partly returned: show what the order is worth now, with the original
+        // beneath it. A fully returned order keeps its original figure — the
+        // status already says it came back.
+        refundedIqdOf(row) > 0 && row.status !== "RETURNED" ? (
+          <div className="flex flex-col">
+            <span className="font-bold text-foreground">{money(netTotalUsd(row), netTotalIqd(row))}</span>
+            <span className="text-xs text-muted-foreground">
+              <s>{money(row.total, row.totalIqd)}</s> · {t("partiallyReturned")}
+            </span>
+          </div>
+        ) : (
+          <span className="font-bold text-foreground">{money(row.total, row.totalIqd)}</span>
+        ),
     },
     {
       header: t("paymentStatus"),
